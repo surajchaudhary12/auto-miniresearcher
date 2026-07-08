@@ -2,6 +2,7 @@
 // goes through callLLM(), which enforces: max 2 concurrent requests, provider-
 // tuned spacing between request starts, and backoff retries on 429/5xx.
 import { mockRespond } from './mockLlm.js';
+import { bumpLlmCall } from './stats.js';
 
 // Provider selection: 'gemini' (default, per buildathon spec) or 'openai' for
 // any OpenAI-compatible endpoint (e.g. the Bifrost gateway).
@@ -166,6 +167,7 @@ function tryParse(text) {
  * Callers catch the throw and skip that unit — the pipeline never dies here.
  */
 export async function callLLM(prompt, { label = 'llm' } = {}) {
+  bumpLlmCall(); // F3: count this logical LLM call against the running session, if any
   const text = await enqueue(() => rawGeminiCall(prompt));
   let parsed = tryParse(text);
   if (parsed !== undefined) return parsed;

@@ -1,6 +1,7 @@
 import { db } from './db.js';
 import { broadcast } from './sse.js';
 import { callLLM } from './llm.js';
+import { statsStore } from './stats.js';
 import {
   queryDecompositionPrompt,
   baseIdeasPrompt,
@@ -673,27 +674,41 @@ export async function runPipeline(sessionId) {
     db.prepare('UPDATE sessions SET status=?, error=?, finished_at=CASE WHEN ? THEN datetime(\'now\') ELSE finished_at END WHERE id=?')
       .run(status, error, finished ? 1 : 0, sessionId);
 
-  try {
-    setStatus('running');
-    log(sessionId, 'pipeline', `Session started — topic "${topic}", domain ${domain}, target ${ideaTarget} ideas`);
+  // F3: run stats. LLM calls are counted in callLLM via the AsyncLocalStorage store;
+  // wall time and doc count are recorded here. Persisted on both success and failure.
+  const stats = { llmCalls: 0 };
+  const startedAt = Date.now();
+  const persistStats = () => {
+    const docsCount = db.prepare('SELECT COUNT(*) n FROM documents WHERE session_id=?').get(sessionId).n;
+    db.prepare('UPDATE sessions SET llm_calls=?, wall_ms=?, docs_count=? WHERE id=?')
+      .run(stats.llmCalls, Date.now() - startedAt, docsCount, sessionId);
+  };
 
-    const docs = await stageRetrieval(sessionId, topic, domain);
-    const ideas = await stageGeneration(sessionId, topic, domain, ideaTarget, docs);
-    const selected = await stageSelection(sessionId, topic, ideaTarget, ideas);
-    await stagePanel(sessionId, selected, docs);
+  await statsStore.run(stats, async () => {
+    try {
+      setStatus('running');
+      log(sessionId, 'pipeline', `Session started — topic "${topic}", domain ${domain}, target ${ideaTarget} ideas`);
 
-    // F1: optional ungrounded comparison pass (skips C/D, never fatal).
-    if (session.compare_grounding) {
-      await stageGenerationUngrounded(sessionId, topic, domain, ideaTarget);
+      const docs = await stageRetrieval(sessionId, topic, domain);
+      const ideas = await stageGeneration(sessionId, topic, domain, ideaTarget, docs);
+      const selected = await stageSelection(sessionId, topic, ideaTarget, ideas);
+      await stagePanel(sessionId, selected, docs);
+
+      // F1: optional ungrounded comparison pass (skips C/D, never fatal).
+      if (session.compare_grounding) {
+        await stageGenerationUngrounded(sessionId, topic, domain, ideaTarget);
+      }
+
+      persistStats();
+      setStatus('done', null, true);
+      log(sessionId, 'pipeline', `Pipeline complete ✔ (${stats.llmCalls} LLM calls, ${((Date.now() - startedAt) / 1000).toFixed(0)}s)`);
+      broadcast(sessionId, 'done', { sessionId });
+    } catch (err) {
+      console.error(`[pipeline ${sessionId}]`, err);
+      persistStats();
+      setStatus('failed', err.message, true);
+      log(sessionId, 'pipeline', `Pipeline failed: ${err.message}`, 'error');
+      broadcast(sessionId, 'failed', { error: err.message });
     }
-
-    setStatus('done', null, true);
-    log(sessionId, 'pipeline', 'Pipeline complete ✔');
-    broadcast(sessionId, 'done', { sessionId });
-  } catch (err) {
-    console.error(`[pipeline ${sessionId}]`, err);
-    setStatus('failed', err.message, true);
-    log(sessionId, 'pipeline', `Pipeline failed: ${err.message}`, 'error');
-    broadcast(sessionId, 'failed', { error: err.message });
-  }
+  });
 }

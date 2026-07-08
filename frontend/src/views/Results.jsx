@@ -2,6 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { fetchResults, fetchLogs, API_BASE } from '../api.js';
 import LogFeed from '../components/LogFeed.jsx';
 
+// F3: format wall_ms as "2m 41s" / "45s".
+function fmtDuration(ms) {
+  if (ms == null) return null;
+  const s = Math.round(ms / 1000);
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
+}
+
 function ScoreTable({ idea }) {
   const rows = [
     ['Novelty', idea.score_novelty, '0.30'],
@@ -223,6 +230,14 @@ export default function Results({ state, dispatch }) {
           <span className={`session-status status-${data.session.status}`}>{data.session.status.toUpperCase()}</span>
         </div>
       </div>
+      {(() => {
+        const bits = [];
+        if (data.session.llm_calls != null) bits.push(`${data.session.llm_calls} LLM calls`);
+        if (data.session.wall_ms != null) bits.push(fmtDuration(data.session.wall_ms));
+        if (data.session.docs_count != null) bits.push(`${data.session.docs_count} docs`);
+        return bits.length ? <div className="stats-badge">{bits.join('  ·  ')}</div> : null;
+      })()}
+
       {data.session.status === 'failed' && (
         <div className="error-line big">✕ Session failed: {data.session.error}</div>
       )}

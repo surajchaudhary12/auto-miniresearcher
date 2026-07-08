@@ -160,6 +160,11 @@ input[type='range'] { width: 100%; accent-color: var(--accent); margin-top: 12px
 
 /* ---------- results ---------- */
 .session-status { font-size: 11px; letter-spacing: 2px; }
+.stats-badge {
+  display: inline-block; margin: -6px 0 16px; padding: 5px 12px;
+  background: var(--panel-2); border: 1px solid var(--border); border-radius: 20px;
+  font-size: 11px; color: var(--dim); letter-spacing: 0.5px;
+}
 .results-header-actions { display: flex; align-items: center; gap: 14px; }
 .log-replay-toggle {
   background: transparent; border: 1px solid var(--border); color: var(--dim);
