@@ -16,7 +16,7 @@ const DOMAINS = new Set(['research', 'growth-experiments']);
 
 // Create a session and kick off the pipeline (fire-and-forget).
 app.post('/api/sessions', (req, res) => {
-  const { topic, domain, ideaTarget } = req.body || {};
+  const { topic, domain, ideaTarget, compareGrounding } = req.body || {};
   if (!topic || typeof topic !== 'string' || !topic.trim()) {
     return res.status(400).json({ error: 'topic is required' });
   }
@@ -24,10 +24,11 @@ app.post('/api/sessions', (req, res) => {
     return res.status(400).json({ error: 'domain must be "research" or "growth-experiments"' });
   }
   const target = Math.min(8, Math.max(3, parseInt(ideaTarget, 10) || 5));
+  const compare = compareGrounding ? 1 : 0;
 
   const sessionId = crypto.randomUUID();
-  db.prepare('INSERT INTO sessions (id, topic, domain, idea_target, status) VALUES (?, ?, ?, ?, ?)').run(
-    sessionId, topic.trim(), domain, target, 'pending'
+  db.prepare('INSERT INTO sessions (id, topic, domain, idea_target, status, compare_grounding) VALUES (?, ?, ?, ?, ?, ?)').run(
+    sessionId, topic.trim(), domain, target, 'pending', compare
   );
 
   setImmediate(() => runPipeline(sessionId)); // do not await

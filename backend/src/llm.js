@@ -20,6 +20,27 @@ const MAX_CONCURRENT = 2;
 // OpenAI-compatible gateways are far less constrained; pace lightly.
 const MIN_SPACING_MS = PROVIDER === 'openai' ? 1200 : 6500;
 const BACKOFF_MS = 8000;
+// Per-request hard timeout. Node's fetch has none, so a gateway that accepts the
+// connection but never responds would hang a pipeline stage forever. On timeout we
+// abort and raise a retryable (504) error so the normal backoff/skip path handles it.
+const REQUEST_TIMEOUT_MS = 40000;
+
+async function fetchWithTimeout(url, options) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      const e = new Error(`request timed out after ${REQUEST_TIMEOUT_MS}ms`);
+      e.status = 504; // retryable
+      throw e;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 let active = 0;
 let lastStartAt = 0;
@@ -55,7 +76,7 @@ function enqueue(run) {
 async function fetchGemini(prompt) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error('GEMINI_API_KEY is not set (backend/.env)');
-  const res = await fetch(`${GEMINI_URL}?key=${key}`, {
+  const res = await fetchWithTimeout(`${GEMINI_URL}?key=${key}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -80,7 +101,7 @@ async function fetchGemini(prompt) {
 async function fetchOpenAI(prompt) {
   const key = process.env.OPENAI_API_KEY;
   if (!key) throw new Error('OPENAI_API_KEY is not set (backend/.env)');
-  const res = await fetch(OPENAI_URL, {
+  const res = await fetchWithTimeout(OPENAI_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
     body: JSON.stringify({

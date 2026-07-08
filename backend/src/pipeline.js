@@ -4,6 +4,7 @@ import { callLLM } from './llm.js';
 import {
   queryDecompositionPrompt,
   baseIdeasPrompt,
+  baseIdeasPromptUngrounded,
   crossPollinationPrompt,
   scoringPrompt,
   technicalReviewPrompt,
@@ -456,6 +457,45 @@ async function stageGeneration(sessionId, topic, domain, ideaTarget, docs) {
   return saved;
 }
 
+// ---------- Stage B (comparison): ungrounded generation ----------
+// Grounding-comparison mode (F1): a second Stage-B pass that generates ideas with
+// NO retrieved context, persisted with grounded=0. These deliberately SKIP stages
+// C/D (no scoring, dedupe, or panel review) — they exist only for side-by-side
+// display against the grounded set. Fully resilient: never throws, so it can never
+// break the main (grounded) pipeline.
+async function stageGenerationUngrounded(sessionId, topic, domain, ideaTarget) {
+  const overTarget = Math.ceil(ideaTarget * 1.8);
+  const batches = Math.max(1, Math.ceil((overTarget - 2) / 5));
+  log(sessionId, 'generation', `Compare-grounding: re-running Stage B with NO context (${batches} batch(es), cross-pollination skipped)`);
+
+  const ideas = [];
+  for (let b = 1; b <= batches; b++) {
+    try {
+      const parsed = await callLLM(baseIdeasPromptUngrounded(topic, domain, b), { label: `ungrounded-batch-${b}` });
+      const arr = Array.isArray(parsed) ? parsed : parsed.ideas || [];
+      const valid = arr.map((r) => normalizeIdea(r, 'ungrounded')).filter(Boolean);
+      ideas.push(...valid);
+      log(sessionId, 'generation', `Ungrounded batch ${b}: ${valid.length} ideas (no grounding)`);
+    } catch (err) {
+      log(sessionId, 'generation', `Ungrounded batch ${b} skipped: ${err.message}`, 'warn');
+    }
+  }
+
+  if (ideas.length === 0) {
+    log(sessionId, 'generation', 'Compare-grounding: ungrounded pass produced no ideas', 'warn');
+    return;
+  }
+
+  const insert = db.prepare(
+    `INSERT INTO ideas (session_id, strategy, title, problem, methodology, validation, evidence_doc_ids, grounded)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 0)`
+  );
+  for (const idea of ideas) {
+    insert.run(sessionId, idea.strategy, idea.title, idea.problem, idea.methodology, idea.validation, '[]');
+  }
+  log(sessionId, 'generation', `Compare-grounding: stored ${ideas.length} ungrounded ideas for comparison`);
+}
+
 // ---------- Stage C: Selection ----------
 
 async function stageSelection(sessionId, topic, ideaTarget, ideas) {
@@ -641,6 +681,11 @@ export async function runPipeline(sessionId) {
     const ideas = await stageGeneration(sessionId, topic, domain, ideaTarget, docs);
     const selected = await stageSelection(sessionId, topic, ideaTarget, ideas);
     await stagePanel(sessionId, selected, docs);
+
+    // F1: optional ungrounded comparison pass (skips C/D, never fatal).
+    if (session.compare_grounding) {
+      await stageGenerationUngrounded(sessionId, topic, domain, ideaTarget);
+    }
 
     setStatus('done', null, true);
     log(sessionId, 'pipeline', 'Pipeline complete ✔');

@@ -7,6 +7,7 @@ export default function NewSession({ dispatch }) {
   const [topic, setTopic] = useState('');
   const [domain, setDomain] = useState('growth-experiments');
   const [ideaTarget, setIdeaTarget] = useState(5);
+  const [compareGrounding, setCompareGrounding] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
   const [history, setHistory] = useState([]);
@@ -35,7 +36,7 @@ export default function NewSession({ dispatch }) {
     setSubmitting(true);
     setError(null);
     try {
-      const { sessionId } = await createSession(topic.trim(), domain, ideaTarget);
+      const { sessionId } = await createSession(topic.trim(), domain, ideaTarget, compareGrounding);
       dispatch({ type: 'start_run', sessionId, topic: topic.trim() });
     } catch (err) {
       setError(err.message);
@@ -80,6 +81,18 @@ export default function NewSession({ dispatch }) {
               />
             </label>
           </div>
+
+          <label className="compare-toggle">
+            <input
+              type="checkbox"
+              checked={compareGrounding}
+              onChange={(e) => setCompareGrounding(e.target.checked)}
+            />
+            <span>
+              Compare grounding
+              <span className="dim"> — also generate ideas with NO retrieved context, side by side</span>
+            </span>
+          </label>
 
           <button className="run-btn" type="submit" disabled={!topic.trim() || submitting}>
             {submitting ? 'IGNITING…' : '▶ RUN PIPELINE'}

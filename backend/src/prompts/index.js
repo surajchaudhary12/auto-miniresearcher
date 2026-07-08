@@ -36,6 +36,24 @@ Return a JSON array of 5 objects: [{"title": "...", "problem": "...", "methodolo
 ${FOOTER}`;
 }
 
+// Grounding-comparison variant (F1): identical intent to baseIdeasPrompt but with
+// NO evidence documents and no citation requirement, so ideas rest solely on the
+// model's parametric knowledge. Used only when "Compare grounding" is enabled.
+export function baseIdeasPromptUngrounded(topic, domain, batchNum) {
+  const kind =
+    domain === 'growth-experiments'
+      ? 'growth experiment ideas for an e-commerce product'
+      : 'research ideas';
+  return `You are an expert ideation engine. Generate 5 distinct, concrete ${kind} about the topic "${topic}". This is batch ${batchNum}; favor unusual angles over obvious ones. You have no reference documents — rely on your own knowledge.
+
+Return a JSON array of 5 objects: [{"title": "...", "problem": "...", "methodology": "...", "validation": "..."}].
+- title: one punchy line
+- problem: what gap or pain this addresses (2-3 sentences)
+- methodology: how to execute or test it (2-4 sentences)
+- validation: how success would be measured
+${FOOTER}`;
+}
+
 export function crossPollinationPrompt(topic, ideaA, ideaB, context) {
   return `You are a cross-pollination synthesizer. Below are two very different ideas about "${topic}", plus the evidence documents they draw on. Synthesize 2 hybrid ideas that fuse the strongest mechanism of each parent into something neither achieves alone. Do not merely concatenate them.
 

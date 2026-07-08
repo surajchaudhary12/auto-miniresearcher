@@ -86,12 +86,24 @@ CREATE INDEX IF NOT EXISTS idx_reviews_idea ON reviews(idea_id);
 `);
 
 // --- lightweight migrations (SQLite has no ADD COLUMN IF NOT EXISTS) ---
-// `pinned` marks demo "golden runs" that sort to the top of Session History.
-const sessionCols = db.prepare('PRAGMA table_info(sessions)').all().map((c) => c.name);
-if (!sessionCols.includes('pinned')) {
-  db.exec('ALTER TABLE sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0');
-  console.log('[db] migrated: added sessions.pinned column');
+function addColumn(table, column, ddl) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (!cols.includes(column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+    console.log(`[db] migrated: added ${table}.${column} column`);
+  }
 }
+
+// `pinned` marks demo "golden runs" that sort to the top of Session History.
+addColumn('sessions', 'pinned', 'pinned INTEGER NOT NULL DEFAULT 0');
+// `compare_grounding` = run Stage B a second time with no grounding context (F1).
+addColumn('sessions', 'compare_grounding', 'compare_grounding INTEGER NOT NULL DEFAULT 0');
+// per-session run stats (F3): LLM call count, wall-clock ms, docs retrieved.
+addColumn('sessions', 'llm_calls', 'llm_calls INTEGER');
+addColumn('sessions', 'wall_ms', 'wall_ms INTEGER');
+addColumn('sessions', 'docs_count', 'docs_count INTEGER');
+// `grounded` = 1 for normal (grounded) ideas, 0 for the no-context comparison set (F1).
+addColumn('ideas', 'grounded', 'grounded INTEGER NOT NULL DEFAULT 1');
 
 // Seed the built-in growth-experiments corpus on first boot only.
 const corpusCount = db.prepare('SELECT COUNT(*) AS n FROM seed_corpus').get().n;

@@ -1,10 +1,10 @@
 export const API_BASE = 'http://localhost:8090';
 
-export async function createSession(topic, domain, ideaTarget) {
+export async function createSession(topic, domain, ideaTarget, compareGrounding = false) {
   const res = await fetch(`${API_BASE}/api/sessions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ topic, domain, ideaTarget }),
+    body: JSON.stringify({ topic, domain, ideaTarget, compareGrounding }),
   });
   if (!res.ok) throw new Error((await res.json()).error || `HTTP ${res.status}`);
   return res.json();

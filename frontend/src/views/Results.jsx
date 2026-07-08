@@ -137,6 +137,31 @@ function IdeaCard({ idea }) {
   );
 }
 
+// Lightweight card for the ungrounded comparison set: no rank, scores, reviews or
+// evidence (those stages are skipped by design) — just the raw generated idea.
+function UngroundedCard({ idea }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`idea-card ungrounded-card ${open ? 'open' : ''}`}>
+      <div className="idea-head" onClick={() => setOpen(!open)}>
+        <span className="idea-title">{idea.title}</span>
+        <span className="ungrounded-tag">NO GROUNDING</span>
+        <span className="expander">{open ? '▾' : '▸'}</span>
+      </div>
+      {open && (
+        <div className="idea-body">
+          <div className="facets">
+            <div className="facet"><div className="mini-label">PROBLEM</div><p>{idea.problem}</p></div>
+            <div className="facet"><div className="mini-label">METHODOLOGY</div><p>{idea.methodology}</p></div>
+            <div className="facet"><div className="mini-label">VALIDATION</div><p>{idea.validation}</p></div>
+          </div>
+          <p className="dim">Not scored or reviewed — generated without retrieved evidence for comparison only.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Results({ state, dispatch }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -171,8 +196,11 @@ export default function Results({ state, dispatch }) {
   if (error) return <div className="error-line big">✕ {error}</div>;
   if (!data) return <div className="dim pad">Loading results…</div>;
 
-  const selected = data.ideas.filter((i) => i.selected === 1);
-  const dropped = data.ideas.filter((i) => i.selected !== 1);
+  const compare = data.session.compare_grounding === 1;
+  const selected = data.ideas.filter((i) => i.grounded !== 0 && i.selected === 1);
+  const ungrounded = data.ideas.filter((i) => i.grounded === 0);
+  // Dropped = grounded candidates that didn't survive selection (never the ungrounded set).
+  const dropped = data.ideas.filter((i) => i.grounded !== 0 && i.selected !== 1);
 
   return (
     <div className="view-results">
@@ -202,10 +230,25 @@ export default function Results({ state, dispatch }) {
         <div className="dim pad">Pipeline still running — results below are partial. Refresh for updates.</div>
       )}
 
-      <div className="idea-list">
-        {selected.map((idea) => <IdeaCard key={idea.id} idea={idea} />)}
-        {selected.length === 0 && <div className="dim pad">No selected ideas yet.</div>}
-      </div>
+      {compare ? (
+        <div className="compare-grid">
+          <div className="compare-col">
+            <div className="compare-head grounded">◉ WITH GROUNDING · {selected.length} ideas · evidence-backed</div>
+            {selected.map((idea) => <IdeaCard key={idea.id} idea={idea} />)}
+            {selected.length === 0 && <div className="dim pad">No grounded ideas.</div>}
+          </div>
+          <div className="compare-col">
+            <div className="compare-head ungrounded">○ WITHOUT GROUNDING · {ungrounded.length} ideas · no evidence, unscored</div>
+            {ungrounded.map((idea) => <UngroundedCard key={idea.id} idea={idea} />)}
+            {ungrounded.length === 0 && <div className="dim pad">No ungrounded ideas produced.</div>}
+          </div>
+        </div>
+      ) : (
+        <div className="idea-list">
+          {selected.map((idea) => <IdeaCard key={idea.id} idea={idea} />)}
+          {selected.length === 0 && <div className="dim pad">No selected ideas yet.</div>}
+        </div>
+      )}
 
       {dropped.length > 0 && (
         <div className="dropped-section">
