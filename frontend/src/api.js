@@ -1,0 +1,39 @@
+export const API_BASE = 'http://localhost:8090';
+
+export async function createSession(topic, domain, ideaTarget) {
+  const res = await fetch(`${API_BASE}/api/sessions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ topic, domain, ideaTarget }),
+  });
+  if (!res.ok) throw new Error((await res.json()).error || `HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function fetchSessions() {
+  const res = await fetch(`${API_BASE}/api/sessions`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function fetchResults(sessionId) {
+  const res = await fetch(`${API_BASE}/api/sessions/${sessionId}/results`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function fetchLogs(sessionId) {
+  const res = await fetch(`${API_BASE}/api/sessions/${sessionId}/logs`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function setPin(sessionId, pinned) {
+  const res = await fetch(`${API_BASE}/api/sessions/${sessionId}/pin`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pinned }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}

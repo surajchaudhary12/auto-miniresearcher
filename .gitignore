@@ -1,0 +1,16 @@
+node_modules/
+**/node_modules/
+
+# secrets & local db
+backend/.env
+backend/data.sqlite
+backend/data.sqlite-wal
+backend/data.sqlite-shm
+
+# db backups (keep folder, ignore snapshots)
+backend/backups/*.sqlite
+
+# build output
+frontend/dist/
+
+.DS_Store

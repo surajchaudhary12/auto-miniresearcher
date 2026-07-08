@@ -1,0 +1,232 @@
+import React, { useEffect, useState } from 'react';
+import { fetchResults, fetchLogs } from '../api.js';
+import LogFeed from '../components/LogFeed.jsx';
+
+function ScoreTable({ idea }) {
+  const rows = [
+    ['Novelty', idea.score_novelty, '0.30'],
+    ['Feasibility', idea.score_feasibility, '0.25'],
+    ['Clarity', idea.score_clarity, '0.20'],
+    ['Impact', idea.score_impact, '0.25'],
+  ];
+  return (
+    <table className="score-table">
+      <thead>
+        <tr><th>Facet</th><th>Score</th><th>Weight</th></tr>
+      </thead>
+      <tbody>
+        {rows.map(([name, val, w]) => (
+          <tr key={name}>
+            <td>{name}</td>
+            <td>{val != null ? Number(val).toFixed(1) : '—'}</td>
+            <td className="dim">{w}</td>
+          </tr>
+        ))}
+        <tr className="total-row">
+          <td>Weighted</td>
+          <td>{idea.score_weighted != null ? Number(idea.score_weighted).toFixed(2) : '—'}</td>
+          <td />
+        </tr>
+        <tr className="total-row">
+          <td>Unified (post-panel)</td>
+          <td>{idea.unified_score != null ? Number(idea.unified_score).toFixed(2) : '—'}</td>
+          <td />
+        </tr>
+      </tbody>
+    </table>
+  );
+}
+
+function ReviewCard({ review, title }) {
+  if (!review) return <div className="review-card dim">No {title.toLowerCase()} recorded.</div>;
+  return (
+    <div className="review-card">
+      <h4>{title}</h4>
+      {review.scores && (
+        <div className="review-scores">
+          {Object.entries(review.scores).map(([k, v]) => (
+            <span key={k} className="score-pill">{k}: {v}</span>
+          ))}
+        </div>
+      )}
+      {review.strengths?.length > 0 && (
+        <div>
+          <div className="mini-label plus">STRENGTHS</div>
+          <ul>{review.strengths.map((s, i) => <li key={i}>{s}</li>)}</ul>
+        </div>
+      )}
+      {review.weaknesses?.length > 0 && (
+        <div>
+          <div className="mini-label minus">WEAKNESSES</div>
+          <ul>{review.weaknesses.map((s, i) => <li key={i}>{s}</li>)}</ul>
+        </div>
+      )}
+      {review.verdict && <p className="verdict">{review.verdict}</p>}
+    </div>
+  );
+}
+
+function IdeaCard({ idea }) {
+  const [open, setOpen] = useState(false);
+  const technical = idea.reviews.find((r) => r.reviewer === 'technical');
+  const novelty = idea.reviews.find((r) => r.reviewer === 'novelty');
+  const meta = idea.reviews.find((r) => r.reviewer === 'aggregator');
+
+  return (
+    <div className={`idea-card ${open ? 'open' : ''}`}>
+      <div className="idea-head" onClick={() => setOpen(!open)}>
+        <span className="rank-badge">#{idea.final_rank ?? '—'}</span>
+        <span className="idea-title">{idea.title}</span>
+        {idea.strategy === 'cross_pollination' && <span className="hybrid-tag">HYBRID</span>}
+        <span className="unified-score">
+          {idea.unified_score != null ? Number(idea.unified_score).toFixed(2) : '—'}
+        </span>
+        <span className="expander">{open ? '▾' : '▸'}</span>
+      </div>
+
+      {open && (
+        <div className="idea-body">
+          <div className="facets">
+            <div className="facet"><div className="mini-label">PROBLEM</div><p>{idea.problem}</p></div>
+            <div className="facet"><div className="mini-label">METHODOLOGY</div><p>{idea.methodology}</p></div>
+            <div className="facet"><div className="mini-label">VALIDATION</div><p>{idea.validation}</p></div>
+          </div>
+
+          <ScoreTable idea={idea} />
+
+          <div className="reviews-row">
+            <ReviewCard review={technical} title="TECHNICAL REVIEW" />
+            <ReviewCard review={novelty} title="NOVELTY REVIEW" />
+          </div>
+
+          {meta && (
+            <div className="meta-review">
+              <h4>⬢ META-REVIEW (AGGREGATOR)</h4>
+              {meta.verdict?.summary && <p>{meta.verdict.summary}</p>}
+              {meta.strengths?.length > 0 && (
+                <p><span className="mini-label plus">KEY STRENGTHS</span> {meta.strengths.join(' · ')}</p>
+              )}
+              {meta.weaknesses?.length > 0 && (
+                <p><span className="mini-label minus">KEY RISKS</span> {meta.weaknesses.join(' · ')}</p>
+              )}
+              {meta.verdict?.recommendation && <p className="verdict">→ {meta.verdict.recommendation}</p>}
+            </div>
+          )}
+
+          {idea.evidence.length > 0 && (
+            <div className="evidence-block">
+              <div className="mini-label">EVIDENCE DOCUMENTS</div>
+              <ul>
+                {idea.evidence.map((d) => (
+                  <li key={d.id}>
+                    {d.url && d.url.startsWith('http') ? (
+                      <a href={d.url} target="_blank" rel="noreferrer">{d.title}</a>
+                    ) : (
+                      <span>{d.title}</span>
+                    )}
+                    {d.year ? <span className="dim"> ({d.year})</span> : null}
+                    <span className="dim"> — {d.source}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function Results({ state, dispatch }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [showDropped, setShowDropped] = useState(false);
+  const [logs, setLogs] = useState(null);
+  const [showLogs, setShowLogs] = useState(false);
+
+  useEffect(() => {
+    setData(null);
+    setError(null);
+    setLogs(null);
+    setShowLogs(false);
+    fetchResults(state.sessionId)
+      .then((d) => {
+        setData(d);
+        // A failed run has no ideas to show — surface its logs automatically so the
+        // demo can walk straight to the error and the stages that led to it.
+        if (d.session.status === 'failed') setShowLogs(true);
+      })
+      .catch((e) => setError(e.message));
+  }, [state.sessionId]);
+
+  // Lazy-load the persisted log history the first time the replay is opened.
+  useEffect(() => {
+    if (showLogs && logs === null) {
+      fetchLogs(state.sessionId)
+        .then((d) => setLogs(d.logs))
+        .catch(() => setLogs([]));
+    }
+  }, [showLogs, logs, state.sessionId]);
+
+  if (error) return <div className="error-line big">✕ {error}</div>;
+  if (!data) return <div className="dim pad">Loading results…</div>;
+
+  const selected = data.ideas.filter((i) => i.selected === 1);
+  const dropped = data.ideas.filter((i) => i.selected !== 1);
+
+  return (
+    <div className="view-results">
+      <div className="live-header">
+        <h2 className="panel-title">▸ RESULTS — “{data.session.topic}”</h2>
+        <div className="results-header-actions">
+          <button
+            className={`log-replay-toggle ${showLogs ? 'on' : ''}`}
+            onClick={() => setShowLogs((v) => !v)}
+          >
+            {showLogs ? '▾ HIDE LOG REPLAY' : '▸ LOG REPLAY'}
+          </button>
+          <span className={`session-status status-${data.session.status}`}>{data.session.status.toUpperCase()}</span>
+        </div>
+      </div>
+      {data.session.status === 'failed' && (
+        <div className="error-line big">✕ Session failed: {data.session.error}</div>
+      )}
+
+      {showLogs && (
+        <div className="log-replay">
+          <div className="mini-label">◷ PIPELINE LOG REPLAY — {logs ? `${logs.length} lines` : 'loading…'}</div>
+          <LogFeed logs={logs || []} autoScroll={false} emptyText="No logs recorded for this session." />
+        </div>
+      )}
+      {data.session.status === 'running' && (
+        <div className="dim pad">Pipeline still running — results below are partial. Refresh for updates.</div>
+      )}
+
+      <div className="idea-list">
+        {selected.map((idea) => <IdeaCard key={idea.id} idea={idea} />)}
+        {selected.length === 0 && <div className="dim pad">No selected ideas yet.</div>}
+      </div>
+
+      {dropped.length > 0 && (
+        <div className="dropped-section">
+          <button className="dropped-toggle" onClick={() => setShowDropped(!showDropped)}>
+            {showDropped ? '▾' : '▸'} FILTERED OUT ({dropped.length}) — transparency log
+          </button>
+          {showDropped && (
+            <ul className="dropped-list">
+              {dropped.map((idea) => (
+                <li key={idea.id}>
+                  <span className="drop-reason">[{idea.dropped_reason || 'not selected'}]</span>
+                  <span className="dropped-title">{idea.title}</span>
+                  {idea.score_weighted != null && (
+                    <span className="dim"> — weighted {Number(idea.score_weighted).toFixed(2)}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

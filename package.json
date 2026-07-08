@@ -1,0 +1,9 @@
+{
+  "name": "mini-autoresearcher",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "install:all": "npm --prefix backend install && npm --prefix frontend install",
+    "dev": "sh -c 'npm --prefix backend run dev & npm --prefix frontend run dev & wait'"
+  }
+}

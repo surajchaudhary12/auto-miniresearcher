@@ -1,0 +1,13 @@
+node_modules/
+.env
+
+# Live database — DO NOT delete in any cleanup; this is the source of truth for
+# saved/golden demo runs. Ignored from git only so it isn't committed.
+data.sqlite
+data.sqlite-wal
+data.sqlite-shm
+
+# Timestamped DB backups produced by `npm run backup-db`. Keep the folder,
+# ignore the (binary) snapshots. These are the restore point if data.sqlite is lost.
+backups/*.sqlite
+!backups/.gitkeep
