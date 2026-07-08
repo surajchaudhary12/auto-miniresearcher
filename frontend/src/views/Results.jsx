@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { fetchResults, fetchLogs } from '../api.js';
+import { fetchResults, fetchLogs, API_BASE } from '../api.js';
 import LogFeed from '../components/LogFeed.jsx';
 
 function ScoreTable({ idea }) {
@@ -207,6 +207,13 @@ export default function Results({ state, dispatch }) {
       <div className="live-header">
         <h2 className="panel-title">▸ RESULTS — “{data.session.topic}”</h2>
         <div className="results-header-actions">
+          <a
+            className="report-btn"
+            href={`${API_BASE}/api/sessions/${state.sessionId}/report.md`}
+            download
+          >
+            ⬇ DOWNLOAD REPORT
+          </a>
           <button
             className={`log-replay-toggle ${showLogs ? 'on' : ''}`}
             onClick={() => setShowLogs((v) => !v)}

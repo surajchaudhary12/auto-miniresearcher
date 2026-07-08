@@ -167,6 +167,12 @@ input[type='range'] { width: 100%; accent-color: var(--accent); margin-top: 12px
   padding: 6px 12px; cursor: pointer; border-radius: 3px;
 }
 .log-replay-toggle:hover, .log-replay-toggle.on { color: var(--accent-2); border-color: var(--accent-2); }
+.report-btn {
+  background: transparent; border: 1px solid var(--accent); color: var(--accent);
+  font-family: var(--mono); font-size: 10.5px; letter-spacing: 1.5px;
+  padding: 6px 12px; cursor: pointer; border-radius: 3px; text-decoration: none;
+}
+.report-btn:hover { background: rgba(56, 224, 162, 0.1); }
 .log-replay { margin-bottom: 20px; }
 .log-replay .mini-label { margin-bottom: 8px; }
 .idea-list { display: flex; flex-direction: column; gap: 12px; }
