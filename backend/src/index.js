@@ -4,7 +4,30 @@ import cors from 'cors';
 import crypto from 'crypto';
 import { db } from './db.js';
 import { subscribe } from './sse.js';
-import { runPipeline } from './pipeline.js';
+import { runPipeline, log } from './pipeline.js';
+import { callLLM } from './llm.js';
+import { refinePrompt } from './prompts/index.js';
+
+// Build a numbered grounding context ([D1] title — abstract…) from a set of docs,
+// plus the label→id map so returned evidence citations resolve to real rows.
+function numberedContext(docs) {
+  const context = docs
+    .map((d, i) => `[D${i + 1}] ${d.title} — ${String(d.abstract || '').slice(0, 600)}`)
+    .join('\n\n');
+  const labelToId = new Map(docs.map((d, i) => [`D${i + 1}`, d.id]));
+  return { context, labelToId };
+}
+
+function ideaEvidenceDocs(idea) {
+  let ids = [];
+  try { ids = JSON.parse(idea.evidence_doc_ids) || []; } catch { ids = []; }
+  if (!ids.length) return [];
+  const rows = db.prepare(
+    `SELECT * FROM documents WHERE id IN (${ids.map(() => '?').join(',')})`
+  ).all(...ids);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return ids.map((id) => byId.get(id)).filter(Boolean);
+}
 
 const PORT = 8090;
 const app = express();
@@ -216,6 +239,67 @@ app.get('/api/sessions/:id/logs', (req, res) => {
   if (!session) return res.status(404).json({ error: 'not found' });
   const logs = db.prepare('SELECT ts, stage, level, message FROM logs WHERE session_id=? ORDER BY id').all(req.params.id);
   res.json({ logs });
+});
+
+// Resolve an idea row to the shape the Results UI expects (evidence docs attached).
+function enrichIdea(idea) {
+  const docs = ideaEvidenceDocs(idea);
+  let evidenceIds = [];
+  try { evidenceIds = JSON.parse(idea.evidence_doc_ids) || []; } catch { evidenceIds = []; }
+  return { ...idea, evidence_doc_ids: evidenceIds, evidence: docs, reviews: [] };
+}
+
+// F1: human-in-the-loop refinement. One grounded LLM call revises an existing idea
+// per user feedback; the result is stored as a child row (parent_idea_id chain),
+// strategy='refined', with no scoring/review. The original idea is never modified.
+app.post('/api/ideas/:id/refine', async (req, res) => {
+  const ideaId = Number(req.params.id);
+  const feedback = (req.body && typeof req.body.feedback === 'string') ? req.body.feedback.trim() : '';
+  if (!feedback) return res.status(400).json({ error: 'feedback is required' });
+  if (feedback.length > 300) return res.status(400).json({ error: 'feedback must be 300 characters or fewer' });
+
+  const idea = db.prepare('SELECT * FROM ideas WHERE id=?').get(ideaId);
+  if (!idea) return res.status(404).json({ error: 'idea not found' });
+
+  const docs = ideaEvidenceDocs(idea);
+  const { context, labelToId } = numberedContext(docs);
+
+  log(idea.session_id, 'refine', `Refining "${idea.title}" with feedback: "${feedback.slice(0, 120)}"`);
+
+  let revised;
+  try {
+    revised = await callLLM(refinePrompt(idea, feedback, context), { label: `refine-${ideaId}` });
+  } catch (err) {
+    log(idea.session_id, 'refine', `Refinement failed for "${idea.title}": ${err.message}`, 'warn');
+    return res.status(502).json({ error: `refinement failed: ${err.message}` });
+  }
+  const obj = Array.isArray(revised) ? revised[0] : revised;
+  if (!obj || typeof obj !== 'object' || !obj.title) {
+    log(idea.session_id, 'refine', `Refinement returned invalid shape for "${idea.title}"`, 'warn');
+    return res.status(502).json({ error: 'refinement returned invalid data' });
+  }
+
+  const evidenceIds = (Array.isArray(obj.evidence) ? obj.evidence : [])
+    .map((lbl) => labelToId.get(String(lbl)))
+    .filter(Boolean);
+
+  const info = db.prepare(
+    `INSERT INTO ideas (session_id, strategy, title, problem, methodology, validation, evidence_doc_ids, grounded, parent_idea_id, refine_feedback)
+     VALUES (?, 'refined', ?, ?, ?, ?, ?, 1, ?, ?)`
+  ).run(
+    idea.session_id,
+    String(obj.title),
+    String(obj.problem || ''),
+    String(obj.methodology || ''),
+    String(obj.validation || ''),
+    JSON.stringify(evidenceIds),
+    ideaId,
+    feedback
+  );
+
+  const newIdea = db.prepare('SELECT * FROM ideas WHERE id=?').get(info.lastInsertRowid);
+  log(idea.session_id, 'refine', `Stored refined idea "${newIdea.title}" (v of #${ideaId})`);
+  res.status(201).json(enrichIdea(newIdea));
 });
 
 app.listen(PORT, () => {

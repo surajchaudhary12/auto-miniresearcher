@@ -102,8 +102,12 @@ addColumn('sessions', 'compare_grounding', 'compare_grounding INTEGER NOT NULL D
 addColumn('sessions', 'llm_calls', 'llm_calls INTEGER');
 addColumn('sessions', 'wall_ms', 'wall_ms INTEGER');
 addColumn('sessions', 'docs_count', 'docs_count INTEGER');
-// `grounded` = 1 for normal (grounded) ideas, 0 for the no-context comparison set (F1).
+// `grounded` = 1 for normal (grounded) ideas, 0 for the no-context comparison set (F1 grounding).
 addColumn('ideas', 'grounded', 'grounded INTEGER NOT NULL DEFAULT 1');
+// Human-in-the-loop refinement (F1): a refined idea points at the version it revised,
+// and stores the feedback that produced it. strategy='refined', unified_score stays null.
+addColumn('ideas', 'parent_idea_id', 'parent_idea_id INTEGER');
+addColumn('ideas', 'refine_feedback', 'refine_feedback TEXT');
 
 // Seed the built-in growth-experiments corpus on first boot only.
 const corpusCount = db.prepare('SELECT COUNT(*) AS n FROM seed_corpus').get().n;

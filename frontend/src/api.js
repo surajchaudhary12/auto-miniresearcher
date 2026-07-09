@@ -28,6 +28,16 @@ export async function fetchLogs(sessionId) {
   return res.json();
 }
 
+export async function refineIdea(ideaId, feedback) {
+  const res = await fetch(`${API_BASE}/api/ideas/${ideaId}/refine`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ feedback }),
+  });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
+  return res.json();
+}
+
 export async function setPin(sessionId, pinned) {
   const res = await fetch(`${API_BASE}/api/sessions/${sessionId}/pin`, {
     method: 'PATCH',

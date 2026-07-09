@@ -54,6 +54,28 @@ Return a JSON array of 5 objects: [{"title": "...", "problem": "...", "methodolo
 ${FOOTER}`;
 }
 
+// Human-in-the-loop refinement (F1). Same generator persona as Stage B, but
+// revises ONE existing idea to incorporate user feedback while staying grounded in
+// the same documents. Keeps the base idea's JSON shape.
+export function refinePrompt(idea, feedback, context) {
+  return `You are an expert ideation engine. Revise the idea below to incorporate the user's feedback while staying grounded ONLY in the provided documents. Do not invent evidence.
+
+Original idea:
+- title: ${idea.title}
+- problem: ${idea.problem}
+- methodology: ${idea.methodology}
+- validation: ${idea.validation}
+
+User feedback: ${feedback}
+
+Evidence documents:
+${context}
+
+Keep the same JSON shape and cite 1-3 evidence document IDs (like "D2") that appear above:
+{"title": "...", "problem": "...", "methodology": "...", "validation": "...", "evidence": ["D1"]}
+${FOOTER}`;
+}
+
 export function crossPollinationPrompt(topic, ideaA, ideaB, context) {
   return `You are a cross-pollination synthesizer. Below are two very different ideas about "${topic}", plus the evidence documents they draw on. Synthesize 2 hybrid ideas that fuse the strongest mechanism of each parent into something neither achieves alone. Do not merely concatenate them.
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { fetchResults, fetchLogs, API_BASE } from '../api.js';
+import { fetchResults, fetchLogs, refineIdea, API_BASE } from '../api.js';
 import LogFeed from '../components/LogFeed.jsx';
 import { useToast } from '../components/Toast.jsx';
 
@@ -74,11 +74,112 @@ function ReviewCard({ review, title }) {
   );
 }
 
-function IdeaCard({ idea }) {
+function EvidenceList({ evidence }) {
+  if (!evidence || evidence.length === 0) return null;
+  return (
+    <div className="evidence-block">
+      <div className="mini-label">EVIDENCE DOCUMENTS</div>
+      <ul>
+        {evidence.map((d) => (
+          <li key={d.id}>
+            {d.url && d.url.startsWith('http') ? (
+              <a href={d.url} target="_blank" rel="noreferrer">{d.title}</a>
+            ) : (
+              <span>{d.title}</span>
+            )}
+            {d.year ? <span className="dim"> ({d.year})</span> : null}
+            <span className="dim"> — {d.source}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// F1: inline "What should change?" box. On submit, POST refine and hand the new
+// version back to the parent via onRefined; the original idea is left untouched.
+function RefineBox({ ideaId, onRefined }) {
+  const [openInput, setOpenInput] = useState(false);
+  const [text, setText] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const toast = useToast();
+
+  const submit = async () => {
+    const fb = text.trim();
+    if (!fb || submitting) return;
+    setSubmitting(true);
+    try {
+      const newIdea = await refineIdea(ideaId, fb);
+      onRefined(newIdea);
+      setText('');
+      setOpenInput(false);
+      toast('Idea refined', 'success');
+    } catch (e) {
+      toast(`Refine failed: ${e.message}`);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (!openInput) {
+    return <button className="refine-btn" onClick={() => setOpenInput(true)}>✎ Refine</button>;
+  }
+  return (
+    <div className="refine-box">
+      <input
+        className="refine-input"
+        value={text}
+        maxLength={300}
+        autoFocus
+        placeholder="What should change?"
+        disabled={submitting}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter') submit(); }}
+      />
+      <span className="refine-count">{text.length}/300</span>
+      <button className="refine-submit" onClick={submit} disabled={!text.trim() || submitting}>
+        {submitting ? 'Refining…' : 'Submit'}
+      </button>
+      <button className="refine-cancel" onClick={() => { setOpenInput(false); setText(''); }} disabled={submitting}>
+        Cancel
+      </button>
+    </div>
+  );
+}
+
+// F1: a refined version (v2, v3, …), rendered beneath its parent with the feedback
+// that produced it. Recurses to support refining a refinement.
+function RefinementPanel({ idea, childrenOf, onRefined, version }) {
+  const kids = childrenOf[idea.id] || [];
+  return (
+    <div className="refinement-panel">
+      <div className="refinement-head">
+        <span className="version-badge">v{version} · refined</span>
+        <span className="refinement-title">{idea.title}</span>
+      </div>
+      {idea.refine_feedback && (
+        <div className="refine-feedback"><span className="mini-label">FEEDBACK</span> “{idea.refine_feedback}”</div>
+      )}
+      <div className="facets">
+        <div className="facet"><div className="mini-label">PROBLEM</div><p>{idea.problem}</p></div>
+        <div className="facet"><div className="mini-label">METHODOLOGY</div><p>{idea.methodology}</p></div>
+        <div className="facet"><div className="mini-label">VALIDATION</div><p>{idea.validation}</p></div>
+      </div>
+      <EvidenceList evidence={idea.evidence} />
+      <RefineBox ideaId={idea.id} onRefined={onRefined} />
+      {kids.map((k) => (
+        <RefinementPanel key={k.id} idea={k} childrenOf={childrenOf} onRefined={onRefined} version={version + 1} />
+      ))}
+    </div>
+  );
+}
+
+function IdeaCard({ idea, childrenOf = {}, onRefined = () => {} }) {
   const [open, setOpen] = useState(false);
   const technical = idea.reviews.find((r) => r.reviewer === 'technical');
   const novelty = idea.reviews.find((r) => r.reviewer === 'novelty');
   const meta = idea.reviews.find((r) => r.reviewer === 'aggregator');
+  const refinements = childrenOf[idea.id] || [];
 
   return (
     <div className={`idea-card ${open ? 'open' : ''}`}>
@@ -121,24 +222,14 @@ function IdeaCard({ idea }) {
             </div>
           )}
 
-          {idea.evidence.length > 0 && (
-            <div className="evidence-block">
-              <div className="mini-label">EVIDENCE DOCUMENTS</div>
-              <ul>
-                {idea.evidence.map((d) => (
-                  <li key={d.id}>
-                    {d.url && d.url.startsWith('http') ? (
-                      <a href={d.url} target="_blank" rel="noreferrer">{d.title}</a>
-                    ) : (
-                      <span>{d.title}</span>
-                    )}
-                    {d.year ? <span className="dim"> ({d.year})</span> : null}
-                    <span className="dim"> — {d.source}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+          <EvidenceList evidence={idea.evidence} />
+
+          <div className="refine-row">
+            <RefineBox ideaId={idea.id} onRefined={onRefined} />
+          </div>
+          {refinements.map((k) => (
+            <RefinementPanel key={k.id} idea={k} childrenOf={childrenOf} onRefined={onRefined} version={2} />
+          ))}
         </div>
       )}
     </div>
@@ -206,10 +297,20 @@ export default function Results({ state, dispatch }) {
   if (!data) return <div className="dim pad">Loading results…</div>;
 
   const compare = data.session.compare_grounding === 1;
-  const selected = data.ideas.filter((i) => i.grounded !== 0 && i.selected === 1);
-  const ungrounded = data.ideas.filter((i) => i.grounded === 0);
-  // Dropped = grounded candidates that didn't survive selection (never the ungrounded set).
-  const dropped = data.ideas.filter((i) => i.grounded !== 0 && i.selected !== 1);
+
+  // F1: refined ideas (parent_idea_id set) are nested under their parent, not shown
+  // as top-level/dropped cards. Build the parent → children map for the chain.
+  const childrenOf = {};
+  for (const i of data.ideas) {
+    if (i.parent_idea_id != null) (childrenOf[i.parent_idea_id] ||= []).push(i);
+  }
+  const isBase = (i) => i.parent_idea_id == null;
+  const onRefined = (newIdea) => setData((prev) => ({ ...prev, ideas: [...prev.ideas, newIdea] }));
+
+  const selected = data.ideas.filter((i) => i.grounded !== 0 && i.selected === 1 && isBase(i));
+  const ungrounded = data.ideas.filter((i) => i.grounded === 0 && isBase(i));
+  // Dropped = grounded candidates that didn't survive selection (never ungrounded or refined).
+  const dropped = data.ideas.filter((i) => i.grounded !== 0 && i.selected !== 1 && isBase(i));
 
   return (
     <div className="view-results">
@@ -258,7 +359,7 @@ export default function Results({ state, dispatch }) {
         <div className="compare-grid">
           <div className="compare-col">
             <div className="compare-head grounded">◉ WITH GROUNDING · {selected.length} ideas · evidence-backed</div>
-            {selected.map((idea) => <IdeaCard key={idea.id} idea={idea} />)}
+            {selected.map((idea) => <IdeaCard key={idea.id} idea={idea} childrenOf={childrenOf} onRefined={onRefined} />)}
             {selected.length === 0 && <div className="dim pad">No grounded ideas.</div>}
           </div>
           <div className="compare-col">
@@ -269,7 +370,7 @@ export default function Results({ state, dispatch }) {
         </div>
       ) : (
         <div className="idea-list">
-          {selected.map((idea) => <IdeaCard key={idea.id} idea={idea} />)}
+          {selected.map((idea) => <IdeaCard key={idea.id} idea={idea} childrenOf={childrenOf} onRefined={onRefined} />)}
           {selected.length === 0 && <div className="dim pad">No selected ideas yet.</div>}
         </div>
       )}
