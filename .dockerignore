@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+**/.env
+backend/data.sqlite
+backend/data.sqlite-wal
+backend/data.sqlite-shm
+backend/backups
+.git
+.gitignore
+*.md

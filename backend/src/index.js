@@ -2,11 +2,16 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import crypto from 'crypto';
+import path from 'path';
+import fs from 'fs';
+import { fileURLToPath } from 'url';
 import { db } from './db.js';
 import { subscribe } from './sse.js';
 import { runPipeline, log } from './pipeline.js';
 import { callLLM } from './llm.js';
 import { refinePrompt, deepDivePrompt } from './prompts/index.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // Build a numbered grounding context ([D1] title — abstract…) from a set of docs,
 // plus the label→id map so returned evidence citations resolve to real rows.
@@ -29,11 +34,24 @@ function ideaEvidenceDocs(idea) {
   return ids.map((id) => byId.get(id)).filter(Boolean);
 }
 
-const PORT = 8090;
+const PORT = process.env.PORT || 8090;
 const app = express();
 
-app.use(cors({ origin: 'http://localhost:9080' }));
+// CORS is only needed when the UI is served from a different origin than the API
+// (split deploy). Default allows the dev UI; set CORS_ORIGIN to your UI URL(s)
+// (comma-separated) or "*" to allow any. Ignored for same-origin deploys.
+const corsOrigin = process.env.CORS_ORIGIN || 'http://localhost:9080';
+app.use(cors({ origin: corsOrigin === '*' ? true : corsOrigin.split(',').map((s) => s.trim()) }));
 app.use(express.json());
+
+// Serve the built frontend (single-origin production deploy). If the build isn't
+// present (API-only / split deploy), this is skipped and the API runs standalone.
+const FRONTEND_DIST = process.env.FRONTEND_DIST || path.join(__dirname, '..', '..', 'frontend', 'dist');
+const serveFrontend = fs.existsSync(path.join(FRONTEND_DIST, 'index.html'));
+if (serveFrontend) app.use(express.static(FRONTEND_DIST));
+
+// Liveness/readiness probe for load balancers and PaaS health checks.
+app.get('/api/health', (_req, res) => res.json({ status: 'ok', uptime: process.uptime() }));
 
 const DOMAINS = new Set(['research', 'growth-experiments']);
 
@@ -401,8 +419,20 @@ app.get('/api/ideas/:id/deep-dive.md', (req, res) => {
   res.send(md);
 });
 
+// SPA fallback: any non-API GET falls back to index.html (served from SQLite-backed
+// API otherwise). Registered last so it never shadows the API routes above.
+if (serveFrontend) {
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' || req.path.startsWith('/api/')) return next();
+    res.sendFile(path.join(FRONTEND_DIST, 'index.html'));
+  });
+}
+
 app.listen(PORT, () => {
   console.log(`Mini-AutoResearcher backend listening on http://localhost:${PORT}`);
+  console.log(serveFrontend ? `[web] serving built frontend from ${FRONTEND_DIST}` : '[web] API-only (no frontend build found)');
+  const provider = process.env.LLM_PROVIDER || 'gemini';
   if (process.env.MOCK_LLM === '1') console.log('[llm] MOCK_LLM=1 — using deterministic mock responses');
-  else if (!process.env.GEMINI_API_KEY) console.warn('[llm] WARNING: GEMINI_API_KEY not set — runs will fail. Copy .env.example to .env');
+  else if (provider === 'openai' && !process.env.OPENAI_API_KEY) console.warn('[llm] WARNING: LLM_PROVIDER=openai but OPENAI_API_KEY not set — runs will fail.');
+  else if (provider !== 'openai' && !process.env.GEMINI_API_KEY) console.warn('[llm] WARNING: GEMINI_API_KEY not set — runs will fail. Copy .env.example to .env');
 });

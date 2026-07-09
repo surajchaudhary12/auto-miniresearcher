@@ -1,4 +1,7 @@
-export const API_BASE = 'http://localhost:8090';
+// Empty string → same-origin relative requests (production single-origin deploy,
+// and dev via the Vite proxy below). Override with VITE_API_BASE at build time for
+// a split deploy where the API lives on a different host.
+export const API_BASE = import.meta.env.VITE_API_BASE ?? '';
 
 export async function createSession(topic, domain, ideaTarget, compareGrounding = false) {
   const res = await fetch(`${API_BASE}/api/sessions`, {

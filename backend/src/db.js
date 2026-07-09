@@ -1,10 +1,14 @@
 import Database from 'better-sqlite3';
 import path from 'path';
+import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { SEED_CORPUS } from './seedCorpus.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DB_PATH = path.join(__dirname, '..', 'data.sqlite');
+// Configurable so containers can point at a mounted persistent volume
+// (SQLite is a single file — without a volume, container restarts lose data).
+const DB_PATH = process.env.DATABASE_PATH || path.join(__dirname, '..', 'data.sqlite');
+fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 
 export const db = new Database(DB_PATH);
 db.pragma('journal_mode = WAL');

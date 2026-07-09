@@ -2,8 +2,14 @@
   "name": "mini-autoresearcher",
   "version": "1.0.0",
   "private": true,
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "install:all": "npm --prefix backend install && npm --prefix frontend install",
-    "dev": "sh -c 'npm --prefix backend run dev & npm --prefix frontend run dev & wait'"
+    "dev": "sh -c 'npm --prefix backend run dev & npm --prefix frontend run dev & wait'",
+    "build": "npm --prefix frontend run build",
+    "postinstall": "npm --prefix backend install && npm --prefix frontend install",
+    "start": "node backend/src/index.js"
   }
 }
