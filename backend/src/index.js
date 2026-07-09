@@ -6,7 +6,7 @@ import { db } from './db.js';
 import { subscribe } from './sse.js';
 import { runPipeline, log } from './pipeline.js';
 import { callLLM } from './llm.js';
-import { refinePrompt } from './prompts/index.js';
+import { refinePrompt, deepDivePrompt } from './prompts/index.js';
 
 // Build a numbered grounding context ([D1] title — abstract…) from a set of docs,
 // plus the label→id map so returned evidence citations resolve to real rows.
@@ -105,7 +105,10 @@ app.get('/api/sessions/:id/results', (req, res) => {
       verdict: r.reviewer === 'aggregator' ? parseJSON(r.verdict, { summary: r.verdict }) : r.verdict,
     }));
     const evidence = parseJSON(idea.evidence_doc_ids, []).map((id) => docById.get(id)).filter(Boolean);
-    return { ...idea, evidence_doc_ids: parseJSON(idea.evidence_doc_ids, []), reviews, evidence };
+    // F2: attach cached deep-dive brief (if any) so it renders on reload with no LLM call.
+    const dd = db.prepare('SELECT content_json, created_at FROM deep_dives WHERE idea_id=?').get(idea.id);
+    const deep_dive = dd ? { content: parseJSON(dd.content_json, null), created_at: dd.created_at } : null;
+    return { ...idea, evidence_doc_ids: parseJSON(idea.evidence_doc_ids, []), reviews, evidence, deep_dive };
   });
 
   res.json({ session, ideas: enriched });
@@ -300,6 +303,102 @@ app.post('/api/ideas/:id/refine', async (req, res) => {
   const newIdea = db.prepare('SELECT * FROM ideas WHERE id=?').get(info.lastInsertRowid);
   log(idea.session_id, 'refine', `Stored refined idea "${newIdea.title}" (v of #${ideaId})`);
   res.status(201).json(enrichIdea(newIdea));
+});
+
+// Compact text of an idea's panel reviews, emphasising weaknesses the brief must address.
+function ideaReviewsText(ideaId) {
+  const rows = db.prepare('SELECT * FROM reviews WHERE idea_id=?').all(ideaId);
+  const parse = (s, fb) => { try { return JSON.parse(s); } catch { return fb; } };
+  const lines = [];
+  for (const r of rows) {
+    const weaknesses = parse(r.weaknesses, []);
+    if (r.reviewer === 'aggregator') {
+      const v = parse(r.verdict, { summary: r.verdict });
+      lines.push(`Meta-review: ${v.summary || ''}${v.recommendation ? ` Recommendation: ${v.recommendation}` : ''}`);
+      if (weaknesses.length) lines.push(`  Key risks: ${weaknesses.join('; ')}`);
+    } else {
+      const sc = parse(r.scores_json, {});
+      const scoreStr = Object.keys(sc).length ? ` (${Object.entries(sc).map(([k, v]) => `${k} ${v}`).join(', ')})` : '';
+      lines.push(`${r.reviewer} review${scoreStr}: ${r.verdict || ''}`);
+      if (weaknesses.length) lines.push(`  Weaknesses: ${weaknesses.join('; ')}`);
+    }
+  }
+  return lines.join('\n') || '(no reviews recorded)';
+}
+
+function deepDiveMarkdown(idea, brief) {
+  const L = [];
+  L.push(`# Deep-Dive Brief — ${idea.title}`, '');
+  L.push('## Summary', brief.summary || '—', '');
+  const pe = brief.proposed_experiment || {};
+  L.push('## Proposed experiment');
+  L.push(`- **Design**: ${pe.design || '—'}`);
+  L.push(`- **Duration**: ${pe.duration || '—'}`);
+  L.push(`- **Resources**: ${pe.resources || '—'}`, '');
+  L.push('## Success metrics');
+  (brief.success_metrics || []).forEach((m) => L.push(`- ${m}`));
+  L.push('', '## Key risks');
+  (brief.key_risks || []).forEach((r) => L.push(`- **${r.risk || r}**${r.mitigation ? ` — _Mitigation:_ ${r.mitigation}` : ''}`));
+  L.push('', '## Next steps');
+  (brief.next_steps || []).forEach((s, i) => L.push(`${i + 1}. ${s}`));
+  L.push('', '## Open questions');
+  (brief.open_questions || []).forEach((q) => L.push(`- ${q}`));
+  L.push('');
+  return L.join('\n');
+}
+
+// F2: deep-dive brief. One LLM call (research program lead) using the idea, its
+// reviews, and its evidence. Cached per idea in deep_dives; re-called only when
+// { regenerate: true } is passed. The original idea/reviews are never modified.
+app.post('/api/ideas/:id/deep-dive', async (req, res) => {
+  const ideaId = Number(req.params.id);
+  const idea = db.prepare('SELECT * FROM ideas WHERE id=?').get(ideaId);
+  if (!idea) return res.status(404).json({ error: 'idea not found' });
+
+  const regenerate = !!(req.body && req.body.regenerate);
+  const existing = db.prepare('SELECT content_json, created_at FROM deep_dives WHERE idea_id=?').get(ideaId);
+  if (existing && !regenerate) {
+    return res.json({ cached: true, content: JSON.parse(existing.content_json), created_at: existing.created_at });
+  }
+
+  const { context } = numberedContext(ideaEvidenceDocs(idea));
+  const reviewsText = ideaReviewsText(ideaId);
+  log(idea.session_id, 'deep-dive', `${regenerate ? 'Regenerating' : 'Generating'} deep-dive brief for "${idea.title}"`);
+
+  let brief;
+  try {
+    brief = await callLLM(deepDivePrompt(idea, reviewsText, context), { label: `deep-dive-${ideaId}` });
+  } catch (err) {
+    log(idea.session_id, 'deep-dive', `Deep-dive failed for "${idea.title}": ${err.message}`, 'warn');
+    return res.status(502).json({ error: `deep dive failed: ${err.message}` });
+  }
+  if (!brief || typeof brief !== 'object' || !brief.summary) {
+    log(idea.session_id, 'deep-dive', `Deep-dive returned invalid shape for "${idea.title}"`, 'warn');
+    return res.status(502).json({ error: 'deep dive returned invalid data' });
+  }
+
+  db.prepare(
+    `INSERT INTO deep_dives (idea_id, content_json) VALUES (?, ?)
+     ON CONFLICT(idea_id) DO UPDATE SET content_json=excluded.content_json, created_at=datetime('now')`
+  ).run(ideaId, JSON.stringify(brief));
+  const row = db.prepare('SELECT created_at FROM deep_dives WHERE idea_id=?').get(ideaId);
+  log(idea.session_id, 'deep-dive', `Stored deep-dive brief for "${idea.title}"`);
+  res.status(201).json({ cached: false, content: brief, created_at: row.created_at });
+});
+
+app.get('/api/ideas/:id/deep-dive.md', (req, res) => {
+  const ideaId = Number(req.params.id);
+  const idea = db.prepare('SELECT * FROM ideas WHERE id=?').get(ideaId);
+  if (!idea) return res.status(404).json({ error: 'idea not found' });
+  const row = db.prepare('SELECT content_json FROM deep_dives WHERE idea_id=?').get(ideaId);
+  if (!row) return res.status(404).json({ error: 'no deep dive for this idea' });
+  const md = deepDiveMarkdown(idea, JSON.parse(row.content_json));
+  const slug = (idea.title || 'brief').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50);
+  res.set({
+    'Content-Type': 'text/markdown; charset=utf-8',
+    'Content-Disposition': `attachment; filename="deep-dive-${slug || 'brief'}.md"`,
+  });
+  res.send(md);
 });
 
 app.listen(PORT, () => {

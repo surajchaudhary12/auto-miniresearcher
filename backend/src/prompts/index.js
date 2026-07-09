@@ -76,6 +76,36 @@ Keep the same JSON shape and cite 1-3 evidence document IDs (like "D2") that app
 ${FOOTER}`;
 }
 
+// Deep-dive brief (F2). A research program lead turns a vetted idea into a one-page
+// actionable brief, referencing the evidence and addressing the reviewers' weaknesses.
+export function deepDivePrompt(idea, reviewsText, context) {
+  return `You are a research program lead turning a vetted idea into a concise, actionable one-page brief for a team about to run it.
+
+Idea:
+- title: ${idea.title}
+- problem: ${idea.problem}
+- methodology: ${idea.methodology}
+- validation: ${idea.validation}
+
+Panel reviews (your brief MUST address the weaknesses raised here):
+${reviewsText}
+
+Evidence documents (reference these where relevant):
+${context}
+
+Produce a JSON object with EXACTLY this shape:
+{
+  "summary": "3-4 sentence framing of the opportunity and approach",
+  "proposed_experiment": {"design": "...", "duration": "...", "resources": "..."},
+  "success_metrics": ["3-5 concrete, measurable metrics"],
+  "key_risks": [{"risk": "...", "mitigation": "..."}],
+  "next_steps": ["3-5 ordered steps"],
+  "open_questions": ["2-3 unresolved questions"]
+}
+Provide exactly 3 items in key_risks, each with a mitigation.
+${FOOTER}`;
+}
+
 export function crossPollinationPrompt(topic, ideaA, ideaB, context) {
   return `You are a cross-pollination synthesizer. Below are two very different ideas about "${topic}", plus the evidence documents they draw on. Synthesize 2 hybrid ideas that fuse the strongest mechanism of each parent into something neither achieves alone. Do not merely concatenate them.
 

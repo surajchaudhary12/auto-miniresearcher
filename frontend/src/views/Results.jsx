@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { fetchResults, fetchLogs, refineIdea, API_BASE } from '../api.js';
+import { fetchResults, fetchLogs, refineIdea, deepDive, API_BASE } from '../api.js';
 import LogFeed from '../components/LogFeed.jsx';
 import { useToast } from '../components/Toast.jsx';
 
@@ -174,6 +174,91 @@ function RefinementPanel({ idea, childrenOf, onRefined, version }) {
   );
 }
 
+// F2: rendered deep-dive brief with clear section headings + download/regenerate.
+function DeepDiveBrief({ idea, brief, onRegenerate, regenerating }) {
+  const pe = brief.proposed_experiment || {};
+  return (
+    <div className="deepdive-panel">
+      <div className="deepdive-head">
+        <h4>◆ DEEP-DIVE BRIEF</h4>
+        <div className="deepdive-actions">
+          <a className="report-btn" href={`${API_BASE}/api/ideas/${idea.id}/deep-dive.md`} download>⬇ DOWNLOAD BRIEF</a>
+          <button className="log-replay-toggle" onClick={onRegenerate} disabled={regenerating}>
+            {regenerating ? 'Regenerating…' : '↻ REGENERATE'}
+          </button>
+        </div>
+      </div>
+      <div className="dd-section"><div className="mini-label">SUMMARY</div><p>{brief.summary}</p></div>
+      <div className="dd-section">
+        <div className="mini-label">PROPOSED EXPERIMENT</div>
+        <p><b>Design.</b> {pe.design || '—'}</p>
+        <p><b>Duration.</b> {pe.duration || '—'}</p>
+        <p><b>Resources.</b> {pe.resources || '—'}</p>
+      </div>
+      <div className="dd-section">
+        <div className="mini-label plus">SUCCESS METRICS</div>
+        <ul>{(brief.success_metrics || []).map((m, i) => <li key={i}>{m}</li>)}</ul>
+      </div>
+      <div className="dd-section">
+        <div className="mini-label minus">KEY RISKS</div>
+        <ul>{(brief.key_risks || []).map((r, i) => (
+          <li key={i}><b>{r.risk || String(r)}</b>{r.mitigation ? <> — <span className="dim">Mitigation:</span> {r.mitigation}</> : null}</li>
+        ))}</ul>
+      </div>
+      <div className="dd-section">
+        <div className="mini-label">NEXT STEPS</div>
+        <ol>{(brief.next_steps || []).map((s, i) => <li key={i}>{s}</li>)}</ol>
+      </div>
+      <div className="dd-section">
+        <div className="mini-label">OPEN QUESTIONS</div>
+        <ul>{(brief.open_questions || []).map((q, i) => <li key={i}>{q}</li>)}</ul>
+      </div>
+    </div>
+  );
+}
+
+// F2: deep-dive button + panel. Initial brief comes from /results (SQLite, no LLM);
+// generating/regenerating makes exactly one LLM call.
+function DeepDiveSection({ idea, prominent }) {
+  const [brief, setBrief] = useState(idea.deep_dive?.content || null);
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const toast = useToast();
+
+  const run = async (regenerate) => {
+    if (loading) return;
+    setLoading(true);
+    try {
+      const r = await deepDive(idea.id, regenerate);
+      setBrief(r.content);
+      setOpen(true);
+      if (!r.cached) toast('Deep-dive brief ready', 'success');
+    } catch (e) {
+      toast(`Deep dive failed: ${e.message}`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="deepdive-row">
+      {!brief && (
+        <button className={`deepdive-btn ${prominent ? 'prominent' : ''}`} onClick={() => run(false)} disabled={loading}>
+          {loading ? 'Generating…' : '🔬 Deep dive'}
+        </button>
+      )}
+      {brief && (
+        <button className={`deepdive-btn ${prominent ? 'prominent' : ''}`} onClick={() => setOpen((o) => !o)}>
+          {open ? '▾ Hide deep-dive brief' : '🔬 View deep-dive brief'}
+        </button>
+      )}
+      {brief && open && (
+        <DeepDiveBrief idea={idea} brief={brief} onRegenerate={() => run(true)} regenerating={loading} />
+      )}
+    </div>
+  );
+}
+
 function IdeaCard({ idea, childrenOf = {}, onRefined = () => {} }) {
   const [open, setOpen] = useState(false);
   const technical = idea.reviews.find((r) => r.reviewer === 'technical');
@@ -224,8 +309,11 @@ function IdeaCard({ idea, childrenOf = {}, onRefined = () => {} }) {
 
           <EvidenceList evidence={idea.evidence} />
 
-          <div className="refine-row">
-            <RefineBox ideaId={idea.id} onRefined={onRefined} />
+          <div className="idea-actions">
+            <div className="refine-row">
+              <RefineBox ideaId={idea.id} onRefined={onRefined} />
+            </div>
+            <DeepDiveSection idea={idea} prominent={idea.final_rank === 1} />
           </div>
           {refinements.map((k) => (
             <RefinementPanel key={k.id} idea={k} childrenOf={childrenOf} onRefined={onRefined} version={2} />

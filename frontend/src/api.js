@@ -38,6 +38,16 @@ export async function refineIdea(ideaId, feedback) {
   return res.json();
 }
 
+export async function deepDive(ideaId, regenerate = false) {
+  const res = await fetch(`${API_BASE}/api/ideas/${ideaId}/deep-dive`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ regenerate }),
+  });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
+  return res.json();
+}
+
 export async function setPin(sessionId, pinned) {
   const res = await fetch(`${API_BASE}/api/sessions/${sessionId}/pin`, {
     method: 'PATCH',

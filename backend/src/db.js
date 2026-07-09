@@ -109,6 +109,16 @@ addColumn('ideas', 'grounded', 'grounded INTEGER NOT NULL DEFAULT 1');
 addColumn('ideas', 'parent_idea_id', 'parent_idea_id INTEGER');
 addColumn('ideas', 'refine_feedback', 'refine_feedback TEXT');
 
+// Deep-dive briefs (F2): one cached brief per idea; regeneration replaces the row.
+db.exec(`
+CREATE TABLE IF NOT EXISTS deep_dives (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  idea_id INTEGER NOT NULL UNIQUE,
+  content_json TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+`);
+
 // Seed the built-in growth-experiments corpus on first boot only.
 const corpusCount = db.prepare('SELECT COUNT(*) AS n FROM seed_corpus').get().n;
 if (corpusCount === 0) {
