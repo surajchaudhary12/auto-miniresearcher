@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createSession, fetchSessions, setPin } from '../api.js';
+import { useToast } from '../components/Toast.jsx';
 
 const STATUS_GLYPH = { done: '●', running: '◐', failed: '✕', pending: '○' };
 
@@ -11,9 +12,16 @@ export default function NewSession({ dispatch }) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
   const [history, setHistory] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [pinningId, setPinningId] = useState(null);
+  const toast = useToast();
 
   function loadHistory() {
-    fetchSessions().then(setHistory).catch(() => setHistory([]));
+    setHistoryLoading(true);
+    fetchSessions()
+      .then(setHistory)
+      .catch(() => { setHistory([]); toast('Could not load session history'); })
+      .finally(() => setHistoryLoading(false));
   }
 
   useEffect(() => {
@@ -22,11 +30,15 @@ export default function NewSession({ dispatch }) {
 
   async function togglePin(e, session) {
     e.stopPropagation(); // don't open the session when pinning
+    if (pinningId) return;
+    setPinningId(session.id);
     try {
       await setPin(session.id, !session.pinned);
       loadHistory(); // reload so pinned runs jump to the top (server-ordered)
     } catch {
-      /* non-fatal for the demo */
+      toast('Could not update pin');
+    } finally {
+      setPinningId(null);
     }
   }
 
@@ -40,6 +52,7 @@ export default function NewSession({ dispatch }) {
       dispatch({ type: 'start_run', sessionId, topic: topic.trim() });
     } catch (err) {
       setError(err.message);
+      toast(err.message);
       setSubmitting(false);
     }
   }
@@ -103,7 +116,14 @@ export default function NewSession({ dispatch }) {
 
       <section className="panel">
         <h2 className="panel-title">▸ SESSION HISTORY</h2>
-        {history.length === 0 && <div className="dim">No previous sessions.</div>}
+        {historyLoading && <div className="dim">Loading history…</div>}
+        {!historyLoading && history.length === 0 && (
+          <div className="empty-state">
+            <div className="empty-glyph">◍</div>
+            <div>No runs yet.</div>
+            <div className="dim">Enter a seed topic above and hit RUN PIPELINE to see your first run here.</div>
+          </div>
+        )}
         <ul className="history-list">
           {history.map((s) => (
             <li
@@ -115,6 +135,7 @@ export default function NewSession({ dispatch }) {
                 className={`pin-btn ${s.pinned ? 'on' : ''}`}
                 title={s.pinned ? 'Unpin golden run' : 'Pin as golden run'}
                 onClick={(e) => togglePin(e, s)}
+                disabled={pinningId === s.id}
               >
                 {s.pinned ? '📌' : '📍'}
               </button>

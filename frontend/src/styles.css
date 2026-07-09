@@ -94,6 +94,49 @@ input[type='range'] { width: 100%; accent-color: var(--accent); margin-top: 12px
 .dim { color: var(--dim); }
 .pad { padding: 20px 0; }
 
+/* ---------- toasts (F5) ---------- */
+.toast-stack { position: fixed; bottom: 20px; right: 20px; display: flex; flex-direction: column; gap: 10px; z-index: 1000; max-width: 360px; }
+.toast {
+  display: flex; align-items: flex-start; gap: 9px; padding: 11px 14px; cursor: pointer;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
+  font-size: 12.5px; color: var(--text); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+  animation: toast-in 0.18s ease-out;
+}
+.toast-error { border-color: var(--err); }
+.toast-error .toast-icon { color: var(--err); }
+.toast-success { border-color: var(--accent); }
+.toast-success .toast-icon { color: var(--accent); }
+.toast-icon { flex-shrink: 0; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
+
+/* ---------- modal (F5) ---------- */
+.modal-overlay {
+  position: fixed; inset: 0; z-index: 900; background: rgba(4, 8, 12, 0.72);
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+  animation: toast-in 0.15s ease-out;
+}
+.modal {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+  padding: 24px; max-width: 560px; width: 100%; max-height: 88vh; overflow-y: auto;
+}
+.modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.modal-head h3 { font-size: 14px; letter-spacing: 1.5px; color: #eaf3fb; }
+.modal-close { background: transparent; border: none; color: var(--dim); font-size: 16px; cursor: pointer; }
+.modal-close:hover { color: var(--text); }
+.modal-intro { font-size: 12.5px; margin-bottom: 16px; }
+.stage-explainer { list-style: none; display: flex; flex-direction: column; gap: 14px; }
+.stage-explainer li { display: flex; gap: 12px; align-items: flex-start; }
+.stage-explainer-badge {
+  flex-shrink: 0; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+  background: rgba(56, 224, 162, 0.12); border: 1px solid var(--accent); color: var(--accent);
+  font-weight: 700; font-size: 12px;
+}
+.stage-explainer-label { color: #eaf3fb; font-size: 12.5px; letter-spacing: 1px; margin-bottom: 2px; }
+
+/* ---------- empty state (F5) ---------- */
+.empty-state { text-align: center; padding: 30px 16px; }
+.empty-glyph { font-size: 30px; color: var(--dim); opacity: 0.6; margin-bottom: 8px; }
+
 /* ---------- history ---------- */
 .history-list { list-style: none; }
 .history-item {

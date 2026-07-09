@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { fetchResults, fetchLogs, API_BASE } from '../api.js';
 import LogFeed from '../components/LogFeed.jsx';
+import { useToast } from '../components/Toast.jsx';
 
 // F3: format wall_ms as "2m 41s" / "45s".
 function fmtDuration(ms) {
@@ -175,6 +176,7 @@ export default function Results({ state, dispatch }) {
   const [showDropped, setShowDropped] = useState(false);
   const [logs, setLogs] = useState(null);
   const [showLogs, setShowLogs] = useState(false);
+  const toast = useToast();
 
   useEffect(() => {
     setData(null);
@@ -188,7 +190,7 @@ export default function Results({ state, dispatch }) {
         // demo can walk straight to the error and the stages that led to it.
         if (d.session.status === 'failed') setShowLogs(true);
       })
-      .catch((e) => setError(e.message));
+      .catch((e) => { setError(e.message); toast(`Could not load results: ${e.message}`); });
   }, [state.sessionId]);
 
   // Lazy-load the persisted log history the first time the replay is opened.
@@ -196,7 +198,7 @@ export default function Results({ state, dispatch }) {
     if (showLogs && logs === null) {
       fetchLogs(state.sessionId)
         .then((d) => setLogs(d.logs))
-        .catch(() => setLogs([]));
+        .catch(() => { setLogs([]); toast('Could not load logs'); });
     }
   }, [showLogs, logs, state.sessionId]);
 
