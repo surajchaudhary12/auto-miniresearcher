@@ -70,13 +70,13 @@ ${FOOTER}`;
 }
 
 export function scoringPrompt(topic, ideasBlock) {
-  return `You are a rigorous evaluation committee. Independently score every idea below about "${topic}" on four facets, each from 1.0 (poor) to 5.0 (exceptional), using one decimal place:
-- novelty: how original vs well-known practice
-- feasibility: how executable with realistic resources
-- clarity: how well-specified problem/methodology/validation are
-- impact: expected magnitude of benefit if it works
+  return `You are a rigorous evaluation committee. Independently score every idea below about "${topic}" on four facets, each from 1.0 (poor) to 5.0 (exceptional), using one decimal place. Anchor every score to these scales:
+- novelty: 5 = a genuinely new mechanism no prior work does; 3 = a fresh recombination of known ideas; 1 = standard, widely-practiced.
+- feasibility: 5 = executable next month with existing data and tools; 3 = plausible but requires significant new infrastructure; 1 = not feasible as described.
+- clarity: 5 = problem, methodology and validation are fully specified and unambiguous; 3 = broadly clear but with real gaps; 1 = vague or underspecified.
+- impact: 5 = transformative, broad benefit if it works; 3 = a useful, moderate improvement; 1 = negligible benefit.
 
-Be discriminating — use the full range; do not cluster everything at 3.5-4.0.
+Use the full 1.0–5.0 range; avoid clustering between 3 and 4; differentiate ideas from each other.
 
 Ideas:
 ${ideasBlock}
@@ -116,9 +116,12 @@ Methodology: ${idea.methodology}
 Cited evidence:
 ${evidenceBlock}
 
-Score originality 1-5 (one decimal).
+Score originality 1.0–5.0 (one decimal), anchored to this scale:
+- 5 = a genuinely new contribution well beyond the cited evidence; 3 = a non-obvious recombination or extension of it; 1 = essentially restates the evidence.
 
-Return JSON: {"originality": 3.0, "strengths": ["..."], "weaknesses": ["..."], "verdict": "2-3 sentence originality judgment"}.
+Use the full 1.0–5.0 range; avoid clustering between 3 and 4; differentiate ideas from each other. The number in the format example below is a placeholder — do NOT copy it.
+
+Return JSON: {"originality": 0.0, "strengths": ["..."], "weaknesses": ["..."], "verdict": "2-3 sentence originality judgment"}.
 ${FOOTER}`;
 }
 
